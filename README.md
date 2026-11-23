@@ -91,3 +91,7 @@ GAME_URL=http://localhost:4176 npm run test:browser
 ## 已知边界
 
 没有自动解题、和弦点击、中途续局或后台同步。挑战档在窄屏适应模式格子较小，放大模式提供可滚动大格。计时不会因打开规则或切到后台而暂停，使用实际经过时间；终局停止。开发/preview 服务只供本地验收，长期可用性由最终部署负责。
+
+## 图标来源
+
+页面 favicon 与界面图标于 2026-11-23 通过 opencli 从 [iconfont.cn](https://www.iconfont.cn/) 搜索采集；图标名称、ID、搜索词与落位见根目录 `../icons-source.md`。界面图标统一以 `currentColor` 渲染，favicon 使用本项目主题色。
