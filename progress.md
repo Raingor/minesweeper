@@ -80,7 +80,7 @@ GAME_URL=http://localhost:4176 npm run test:browser
 
 ## 2026-11-23 · iconfont 图标重采
 
-- 通过 opencli 访问 iconfont.cn 搜索采集页面 favicon 与界面图标，图标名称、ID、搜索词和落位见根目录 `../icons-source.md`。
+- 通过 opencli 访问 iconfont.cn 搜索采集页面 favicon 与界面图标，图标名称、ID、搜索词和落位见 [ICONS.md](./ICONS.md)。
 - 新增 `public/favicon.svg`，`index.html` 改用该文件；界面图标统一以 `currentColor` 渲染，favicon 使用本项目主题色圆角底。
 - 重开、放大棋盘、揭开、插旗、帮助、关闭、地雷、对勾图标替换为 iconfont 版本；首轮计时断言因 1100ms 采样偶发失败，重跑 48 项通过，未改产品计时逻辑。
 - `npm test`、`npm run build` 通过；浏览器冒烟 48 项通过，截图复核图标尺寸、对比度与语义正常。
