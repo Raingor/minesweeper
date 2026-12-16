@@ -5,6 +5,7 @@ import { loadRecords, recordBest, recordDailyBest, saveRecords, type StoragePort
 import { icon } from './icons';
 import { mountCharacters } from './characters';
 import { utc8Date } from './daily';
+import { awardGamePoints, mountPointsPanel } from './points';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 let storage: StoragePort | null = null;
@@ -14,6 +15,8 @@ let records = loaded.records;
 let storageAvailable = loaded.available;
 let dailyMode = false;
 let activeDailyDate = utc8Date();
+let runId = crypto.randomUUID();
+mountPointsPanel('扫雷');
 let game = createGame();
 let mode: 'reveal' | 'flag' = 'reveal';
 let zoom = false;
@@ -133,6 +136,7 @@ function act(index: number, flag = mode === 'flag'): void {
   if (game.status === 'won' || game.status === 'lost') {
     clock.stop();
     if (game.status === 'won') {
+      awardGamePoints('minesweeper', runId);
       records = dailyMode
         ? recordDailyBest(records, game.difficulty, activeDailyDate, Math.floor(clock.elapsed()))
         : recordBest(records, game.difficulty, Math.floor(clock.elapsed()));
@@ -143,6 +147,7 @@ function act(index: number, flag = mode === 'flag'): void {
 }
 
 function restart(difficulty = game.difficulty): void {
+  runId = crypto.randomUUID();
   clock.reset();
   activeDailyDate = utc8Date();
   game = dailyMode ? createDailyGame(difficulty, activeDailyDate) : createGame(difficulty);
