@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, DIFFICULTIES, flagCount, neighbors, reveal, revealedCount, toggleFlag, type Difficulty } from './engine';
+import { createDailyGame, createGame, DIFFICULTIES, flagCount, neighbors, reveal, revealedCount, toggleFlag, type Difficulty } from './engine';
 
 function seeded(seed: number) {
   let state = seed >>> 0;
@@ -39,6 +39,30 @@ describe('deferred finite mine placement', () => {
   });
   it('equal seed and first click produce reproducible boards', () => {
     expect(reveal(createGame(), 0, seeded(42))).toEqual(reveal(createGame(), 0, seeded(42)));
+  });
+});
+
+describe('fixed daily boards', () => {
+  it.each(difficulties)('%s board is stable across starts and independent of first click', difficulty => {
+    const date = '2026-12-15';
+    const initial = createDailyGame(difficulty, date);
+    const repeated = createDailyGame(difficulty, date);
+    const later = createDailyGame(difficulty, '2026-12-16');
+    const mines = initial.cells.map(cell => cell.mine);
+    expect(repeated.cells.map(cell => cell.mine)).toEqual(mines);
+    expect(later.cells.map(cell => cell.mine)).not.toEqual(mines);
+    expect(initial.cells.filter(cell => cell.mine)).toHaveLength(initial.mineCount);
+    expect(initial.minesPlaced).toBe(true);
+    const start = Math.floor(initial.size / 2) * initial.size + Math.floor(initial.size / 2);
+    for (const safe of [start, ...neighbors(start, initial.size)]) expect(initial.cells[safe].mine).toBe(false);
+    for (const first of [0, initial.size ** 2 - 1, start]) {
+      expect(reveal(createDailyGame(difficulty, date), first).cells.map(cell => cell.mine)).toEqual(mines);
+    }
+    expect(reveal(initial, 0)).toBe(initial);
+    const opened = reveal(initial, start, () => { throw new Error('fixed board must not draw randomness'); });
+    expect(opened.cells[start].revealed).toBe(true);
+    expect(opened.status).not.toBe('lost');
+    expect(reveal(toggleFlag(initial, start), start).status).toBe('ready');
   });
 });
 

@@ -13,6 +13,8 @@ export interface Game {
   size: number;
   mineCount: number;
   status: Status;
+  minesPlaced: boolean;
+  startIndex: number | null;
   cells: Cell[];
   exploded: number | null;
 }
@@ -20,9 +22,36 @@ export interface Game {
 export function createGame(difficulty: Difficulty = 'easy'): Game {
   const { size, mines } = DIFFICULTIES[difficulty];
   return {
-    difficulty, size, mineCount: mines, status: 'ready', exploded: null,
+    difficulty, size, mineCount: mines, status: 'ready', minesPlaced: false, startIndex: null, exploded: null,
     cells: Array.from({ length: size * size }, () => ({ mine: false, adjacent: 0, revealed: false, flagged: false })),
   };
+}
+
+function hashSeed(value: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index++) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function seededRandom(seed: number): Random {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+/** Daily boards are fixed by UTC+8 date and difficulty, with a fixed center start. */
+export function createDailyGame(difficulty: Difficulty, date: string): Game {
+  const game = createGame(difficulty);
+  const start = Math.floor(game.size / 2) * game.size + Math.floor(game.size / 2);
+  plant(game, start, seededRandom(hashSeed(`minesweeper:${date}:${difficulty}`)));
+  game.minesPlaced = true;
+  game.startIndex = start;
+  return game;
 }
 
 export function neighbors(index: number, size: number): number[] {
@@ -65,8 +94,12 @@ export function toggleFlag(game: Game, index: number): Game {
 
 export function reveal(game: Game, index: number, random: Random = Math.random): Game {
   if (!valid(game, index) || terminal(game) || game.cells[index].flagged || game.cells[index].revealed) return game;
+  if (game.status === 'ready' && game.startIndex !== null && index !== game.startIndex) return game;
   const next = copy(game);
-  if (next.status === 'ready') { plant(next, index, random); next.status = 'playing'; }
+  if (next.status === 'ready') {
+    if (!next.minesPlaced) { plant(next, index, random); next.minesPlaced = true; }
+    next.status = 'playing';
+  }
   if (next.cells[index].mine) {
     next.cells[index].revealed = true;
     next.exploded = index;

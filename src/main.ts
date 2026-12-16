@@ -1,9 +1,10 @@
 import './style.css';
-import { createGame, DIFFICULTIES, flagCount, reveal, revealedCount, toggleFlag, type Difficulty } from './engine';
+import { createDailyGame, createGame, DIFFICULTIES, flagCount, reveal, revealedCount, toggleFlag, type Difficulty } from './engine';
 import { Clock, formatTime } from './clock';
-import { loadRecords, recordBest, saveRecords, type StoragePort } from './storage';
+import { loadRecords, recordBest, recordDailyBest, saveRecords, type StoragePort } from './storage';
 import { icon } from './icons';
 import { mountCharacters } from './characters';
+import { utc8Date } from './daily';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 let storage: StoragePort | null = null;
@@ -11,6 +12,8 @@ try { storage = window.localStorage; } catch { /* A private or blocked browser c
 const loaded = loadRecords(storage);
 let records = loaded.records;
 let storageAvailable = loaded.available;
+let dailyMode = false;
+let activeDailyDate = utc8Date();
 let game = createGame();
 let mode: 'reveal' | 'flag' = 'reveal';
 let zoom = false;
@@ -27,6 +30,7 @@ $('#app').innerHTML = `
 
     <section class="station" aria-label="扫雷探测仪">
       <div class="plate"><span><span class="plate-dot" aria-hidden="true"></span> AMBER / 手持探测仪</span><span>MS—01</span></div>
+      <div class="game-modes" role="group" aria-label="游戏模式"><button id="classic-mode" type="button" aria-pressed="true">经典</button><button id="daily-mode" type="button" aria-pressed="false">每日棋盘 <small id="daily-date"></small></button></div>
       <nav class="difficulty" aria-label="选择难度">${(Object.entries(DIFFICULTIES) as [Difficulty, typeof DIFFICULTIES[Difficulty]][]).map(([key, value]) => `<button type="button" data-difficulty="${key}" aria-pressed="${key === 'easy'}"><span>${value.label}</span><small>${value.size} × ${value.size}<b> / ${value.mines} 雷</b></small></button>`).join('')}</nav>
       <div class="readout">
         <div class="meter"><span class="meter-label">待标记 <small>FLAGS</small></span><strong id="remaining">010</strong></div>
@@ -44,7 +48,7 @@ $('#app').innerHTML = `
       <div id="result" class="result" hidden></div>
       <div class="status-line"><span class="status-dot" aria-hidden="true"></span><p id="status" role="status" aria-live="polite">探测仪就绪。选择一格，开始勘探。</p></div>
     </section>
-    <div class="below-station"><p><span class="record-symbol" aria-hidden="true">◇</span> 本地最佳 <strong id="best">— —</strong><span id="best-difficulty">入门</span></p><p class="desktop-hint">左键揭开 · 右键插旗 · 方向键移动 / F 标记</p></div>
+    <div class="below-station"><p><span class="record-symbol" aria-hidden="true">◇</span> <span id="record-label">经典最佳</span> <strong id="best">— —</strong><span id="best-difficulty">入门</span></p><p class="desktop-hint">左键揭开 · 右键插旗 · 方向键移动 / F 标记</p></div>
     <p id="storage-note" class="storage-note" hidden>本地存储不可用，本次仍可游玩；纪录仅在此页面保留。</p>
     <footer class="page-footer"><span>读懂线索，不靠运气。</span><span>EXPLORE SLOWLY. THINK CLEARLY.</span></footer>
   </main>
@@ -79,6 +83,7 @@ function render(): void {
   board.dataset.status = game.status;
   cells.forEach((button, index) => {
     const cell = game.cells[index];
+    const dailyStart = Math.floor(game.size / 2) * game.size + Math.floor(game.size / 2);
     const shownMine = ended && cell.mine;
     const wrongFlag = ended && cell.flagged && !cell.mine;
     let content = '';
@@ -87,26 +92,32 @@ function render(): void {
     else if (wrongFlag) { content = icon('flag') + '<span class="wrong-cross" aria-hidden="true">×</span>'; name = '错误旗帜'; }
     else if (cell.flagged) { content = icon('flag'); name = '已插旗'; }
     else if (cell.revealed) { content = cell.adjacent ? String(cell.adjacent) : ''; name = cell.adjacent ? `已揭开，周围 ${cell.adjacent} 雷` : '已揭开，空白'; }
-    button.className = `cell${cell.revealed ? ' revealed' : ''}${cell.flagged ? ' flagged' : ''}${shownMine ? ' mine' : ''}${wrongFlag ? ' wrong' : ''}${game.exploded === index ? ' exploded' : ''}`;
+    button.className = `cell${cell.revealed ? ' revealed' : ''}${cell.flagged ? ' flagged' : ''}${shownMine ? ' mine' : ''}${wrongFlag ? ' wrong' : ''}${game.exploded === index ? ' exploded' : ''}${dailyMode && index === dailyStart ? ' daily-start' : ''}`;
     button.dataset.number = String(cell.adjacent);
     if (button.innerHTML !== content) button.innerHTML = content;
-    button.setAttribute('aria-label', `${Math.floor(index / game.size) + 1}行${index % game.size + 1}列，${name}`);
+    button.setAttribute('aria-label', `${Math.floor(index / game.size) + 1}行${index % game.size + 1}列，${name}${dailyMode && index === dailyStart ? '，每日固定安全起点' : ''}`);
     button.setAttribute('aria-disabled', String(ended || cell.revealed));
   });
   $('#remaining').textContent = String(game.mineCount - flagCount(game)).padStart(3, '0');
   $('#remaining').setAttribute('aria-label', `待标记 ${game.mineCount - flagCount(game)}，地雷数减去旗帜数`);
   $('#timer').textContent = formatTime(clock.elapsed());
   $('#field-label').textContent = `${({ easy: 'A', normal: 'B', hard: 'C' } as const)[game.difficulty]} 区 / ${String(game.size).padStart(2, '0')} × ${String(game.size).padStart(2, '0')}`;
-  $('#coordinates').textContent = game.status === 'ready' ? '安全起步 / 周围一圈无雷' : `已探明 ${revealedCount(game)} / ${game.cells.length - game.mineCount} 安全格`;
+  const dailyStart = Math.floor(game.size / 2) * game.size + Math.floor(game.size / 2);
+  $('#coordinates').textContent = game.status === 'ready' ? (dailyMode ? `每日固定安全起点 / 第${Math.floor(dailyStart / game.size) + 1}行第${dailyStart % game.size + 1}列` : '安全起步 / 周围一圈无雷') : `已探明 ${revealedCount(game)} / ${game.cells.length - game.mineCount} 安全格`;
   $('#mode-reveal').setAttribute('aria-pressed', String(mode === 'reveal'));
   $('#mode-flag').setAttribute('aria-pressed', String(mode === 'flag'));
+  $('#classic-mode').setAttribute('aria-pressed', String(!dailyMode));
+  $('#daily-mode').setAttribute('aria-pressed', String(dailyMode));
+  $('#daily-date').textContent = `${activeDailyDate} UTC+8`;
   board.dataset.mode = mode;
   document.querySelectorAll<HTMLButtonElement>('[data-difficulty]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.difficulty === game.difficulty)));
-  const best = records.best[game.difficulty];
+  const date = activeDailyDate;
+  const best = dailyMode ? records.daily[date]?.[game.difficulty] : records.best[game.difficulty];
   $('#best').textContent = best === undefined ? '— —' : formatTime(best);
   $('#best-difficulty').textContent = DIFFICULTIES[game.difficulty].label;
+  $('#record-label').textContent = dailyMode ? '今日最佳' : '经典最佳';
   $('#storage-note').hidden = storageAvailable;
-  const status = game.status === 'ready' ? (mode === 'flag' ? '标记模式。插旗不会布雷，切回「揭开」开始。' : '探测仪就绪。选择一格，开始勘探。') : game.status === 'playing' ? (mode === 'flag' ? '标记模式。再次点击旗帜，即可撤销标记。' : '勘探进行中。数字是周围八格的雷数。') : game.status === 'won' ? '区域安全，勘探完成。计时已停止。' : '触发地雷，本次勘探结束。计时已停止。';
+  const status = game.status === 'ready' ? (mode === 'flag' ? '标记模式。插旗不会计时，切回「揭开」开始。' : dailyMode ? '每日固定棋盘：请先揭开中央 ✦ 安全起点。其他首击不改变棋盘或计时。' : '探测仪就绪。选择一格，开始勘探。') : game.status === 'playing' ? (mode === 'flag' ? '标记模式。再次点击旗帜，即可撤销标记。' : '勘探进行中。数字是周围八格的雷数。') : game.status === 'won' ? '区域安全，勘探完成。计时已停止。' : '触发地雷，本次勘探结束。计时已停止。';
   $('#status').textContent = status;
   const result = $('#result');
   result.hidden = !ended;
@@ -122,7 +133,9 @@ function act(index: number, flag = mode === 'flag'): void {
   if (game.status === 'won' || game.status === 'lost') {
     clock.stop();
     if (game.status === 'won') {
-      records = recordBest(records, game.difficulty, Math.floor(clock.elapsed()));
+      records = dailyMode
+        ? recordDailyBest(records, game.difficulty, activeDailyDate, Math.floor(clock.elapsed()))
+        : recordBest(records, game.difficulty, Math.floor(clock.elapsed()));
       storageAvailable = saveRecords(storage, records) && storageAvailable;
     }
   }
@@ -131,9 +144,10 @@ function act(index: number, flag = mode === 'flag'): void {
 
 function restart(difficulty = game.difficulty): void {
   clock.reset();
-  game = createGame(difficulty);
+  activeDailyDate = utc8Date();
+  game = dailyMode ? createDailyGame(difficulty, activeDailyDate) : createGame(difficulty);
   mode = 'reveal';
-  activeCell = 0;
+  activeCell = game.startIndex ?? 0;
   buildBoard();
   render();
   $('#board-scroll').scrollTo({ left: 0, top: 0 });
@@ -170,6 +184,8 @@ board.addEventListener('keydown', event => {
 $('#restart').addEventListener('click', () => restart());
 $('#result').addEventListener('click', event => { if ((event.target as Element).closest('#play-again')) restart(); });
 document.querySelectorAll<HTMLButtonElement>('[data-difficulty]').forEach(button => button.addEventListener('click', () => restart(button.dataset.difficulty as Difficulty)));
+$('#classic-mode').addEventListener('click', () => { if (dailyMode) { dailyMode = false; restart(); } });
+$('#daily-mode').addEventListener('click', () => { if (!dailyMode) { dailyMode = true; restart(); } });
 $('#mode-reveal').addEventListener('click', () => { mode = 'reveal'; render(); });
 $('#mode-flag').addEventListener('click', () => { mode = 'flag'; render(); });
 $('#zoom').addEventListener('click', () => {
